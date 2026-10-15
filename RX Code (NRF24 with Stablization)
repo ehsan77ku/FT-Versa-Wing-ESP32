@@ -122,7 +122,7 @@ void updateStabilizer() {
   rollServo.writeMicroseconds(leftPWM);
   pitchServo.writeMicroseconds(rightPWM);
 }
-
+// In this section we will have the new GPS code
 void loop() {
   if (radio.available()) {
     radio.read(&incomingData, sizeof(ControlData));
