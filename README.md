@@ -4,17 +4,20 @@ A home-built flight controller and radio link for the [Flite Test Versa Wing](ht
 
 The project has two parts, each running on its own ESP32:
 
-| File | Runs on | What it does |
+| Sketch | Runs on | What it does |
 |---|---|---|
-| `TX code.cpp` | Hand-held transmitter | Reads two joysticks and sends throttle, roll and pitch commands over an nRF24L01 radio at about 10 Hz |
-| `RX Code (NRF24 with Stablization).cpp` | The aircraft | Receives the commands, drives the ESC and the two elevon servos, and damps roll and pitch motion with a PID loop on MPU6050 gyro data |
+| [`firmware/tx/tx.ino`](firmware/tx/tx.ino) | Hand-held transmitter | Reads two joysticks and sends throttle, roll and pitch commands over an nRF24L01 radio at 50 Hz |
+| [`firmware/rx/rx.ino`](firmware/rx/rx.ino) | The aircraft | Receives the commands, drives the ESC and the two elevon servos, and damps roll and pitch motion with a 200 Hz rate PID loop on MPU6050 gyro data |
+
+The [`ros/`](ros/) folder holds a ROS 2 package for simulating the aircraft in Gazebo (work in progress, see [Simulation](#simulation)).
 
 ## How it works
 
-1. **Radio link.** Both boards use an nRF24L01 at 1 Mbps on channel 108 with a fixed pipe address. Each packet is a small struct: throttle (1000–2000 µs), roll and pitch (−100 to 100), plus battery and RSSI fields reserved for later use.
-2. **Pilot commands.** On the aircraft, the stick inputs are mapped to roll and pitch setpoints of ±30 and throttle is passed straight to the ESC.
-3. **Stabilization.** The MPU6050 gyro rates are smoothed with a first-order low-pass filter (α = 0.8). A PID controller (default Kp = 2.0, Ki = 0, Kd = 0.5) compares them with the setpoints.
-4. **Elevon mixing.** A flying wing has no separate ailerons and elevator, so the roll and pitch outputs are mixed: left = pitch + roll, right = pitch − roll. The result is sent to the servos as 1000–2000 µs pulses around a 1500 µs centre.
+1. **Transmitter.** At power-up the transmitter measures each stick's rest position. Every 20 ms it sends a 6-byte packet: throttle (1000–2000 µs), roll and pitch (−100 to 100), plus battery and RSSI fields reserved for later use. The throttle stick springs back to centre, so only one half of its travel is used and releasing it cuts the motor.
+2. **Radio link.** Both boards use an nRF24L01 at 1 Mbps on channel 108 with a fixed pipe address and hardware acknowledgements.
+3. **Arming and failsafe.** The receiver holds the ESC at minimum until a packet with the throttle at minimum arrives. If no packet arrives for 500 ms it cuts the motor, disarms and keeps the wing level-stabilised so it glides; re-arming needs the throttle at minimum again.
+4. **Stabilization.** At startup the gyro offset is measured while the aircraft sits still. In flight the MPU6050 roll and pitch rates are smoothed with a first-order low-pass filter (α = 0.8). Stick inputs become rate setpoints of up to ±30 °/s, and a PID controller with a real time step, output clamp and anti-windup compares them with the measured rates every 5 ms.
+5. **Elevon mixing.** A flying wing has no separate ailerons and elevator, so the roll and pitch outputs are mixed: left = pitch + roll, right = pitch − roll. The result is sent to the servos as 1000–2000 µs pulses around a 1500 µs centre.
 
 ## Hardware
 
@@ -49,27 +52,46 @@ The project has two parts, each running on its own ESP32:
 
 ## Building
 
-The sketches are written for the Arduino framework with the ESP32 board package.
+The sketches use the Arduino framework with the ESP32 board package and the libraries **RF24** (TMRh20), **ESP32Servo** and **MPU6050** (Electronic Cats, I2Cdevlib).
 
-1. Install the libraries **RF24**, **ESP32Servo** and an **MPU6050** library that provides the `MPU6050` class (for example the I2Cdevlib version).
-2. Create one Arduino sketch per board and paste the matching file into it as the `.ino` file.
-3. Select your ESP32 board, upload, and open the serial monitor at 115200 baud to see the link status and received commands.
+**Arduino IDE:** open `firmware/tx/tx.ino` or `firmware/rx/rx.ino`, select your ESP32 board, upload, and open the serial monitor at 115200 baud.
+
+**arduino-cli:**
+
+```bash
+arduino-cli core install esp32:esp32
+arduino-cli lib install RF24 ESP32Servo MPU6050
+arduino-cli compile --fqbn esp32:esp32:esp32 firmware/rx
+arduino-cli upload  --fqbn esp32:esp32:esp32 -p /dev/ttyUSB0 firmware/rx
+```
+
+### Before the first flight
+
+The direction settings at the top of `rx.ino` depend on how the servos and the MPU6050 are mounted. With the **propeller removed**:
+
+1. Tilt the wing by hand: the elevons must move to resist the motion. If they help it instead, flip `kControlSign`.
+2. Pull the pitch stick back: both trailing edges must rise. Push roll right: the right trailing edge must rise and the left one drop. Use `kInvertLeftElevon` / `kInvertRightElevon` to fix a servo that moves the wrong way.
+3. Switch the transmitter off: within half a second the motor must stop and the serial monitor must show `FAILSAFE`.
 
 ## Status and limitations
 
-This is a work in progress, and the current code is a starting point rather than a finished autopilot:
+This is a work in progress:
 
+- **Compiles, not yet flight-tested.** The current firmware builds for the ESP32 but has not flown since the rewrite that added arming, the failsafe and the fixed-rate loop. The airframe is being repaired; the control logic is being tested in simulation first.
+- **Gains need tuning.** The PID now uses a real time step, so the old derivative gain no longer applies directly; the defaults are a starting point.
 - **Rate damping, not attitude hold.** The controller uses gyro *rates* only, so it damps roll and pitch motion but does not hold an angle. Attitude estimation (combining gyro and accelerometer, e.g. a complementary filter) is the next step.
-- **No signal-loss failsafe yet.** If the radio link drops, the receiver keeps the last throttle command. A timeout that cuts throttle and centres the surfaces should be added before any flight.
-- **PID without timing.** The loop does not use a fixed time step, so the gains depend on the loop speed.
 - **GPS not yet in the code.** GPS-based navigation and trajectory tracking are planned.
 - Battery voltage and RSSI are placeholders in the packet.
+
+## Simulation
+
+`ros/versa_wing_sim` is a ROS 2 Jazzy package for testing the control logic in Gazebo Harmonic before flying the hardware. It currently contains a `ros_gz_bridge` configuration that exposes the simulated aircraft's elevons, throttle and IMU as ROS topics under `/versa_wing/`. Next steps are a launch file, a "virtual receiver" node that runs the same rate PID and elevon mixing as `rx.ino`, and a Gazebo model of the Versa Wing.
 
 ## Planned
 
 - Complementary filter for roll and pitch angles
-- Failsafe on link loss
-- Fixed-rate control loop
+- Gazebo simulation of the Versa Wing with the firmware's controller running as a ROS 2 node
+- Battery voltage telemetry
 - GPS integration and waypoint or trajectory tracking
 
 ## License
