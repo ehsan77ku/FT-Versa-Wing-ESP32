@@ -1,0 +1,28 @@
+- ros_topic_name: "/versa_wing/right_elevon"
+  gz_topic_name: "/model/skywalker_x8/right_elevon"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: ROS_TO_GZ  # Default "BIDIRECTIONAL" - Bridge both directions
+                            # "GZ_TO_ROS" - Bridge Gz topic to ROS
+                            # "ROS_TO_GZ" - Bridge ROS topic to Gz
+
+- ros_topic_name: "/versa_wing/left_elevon"
+  gz_topic_name: "/model/skywalker_x8/left_elevon"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: ROS_TO_GZ
+
+
+- ros_topic_name: "/versa_wing/throttle"
+  gz_topic_name: "/model/skywalker_x8/joint/rotor_pusher_joint/cmd_force"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: ROS_TO_GZ
+
+
+- ros_topic_name: "/versa_wing/imu"
+  gz_topic_name: "/world/x8_field/model/skywalker_x8/link/imu_link/sensor/imu_sensor/imu"
+  ros_type_name: "sensor_msgs/msg/Imu"
+  gz_type_name: "gz.msgs.IMU"
+  direction: GZ_TO_ROS
+
