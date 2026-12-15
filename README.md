@@ -1,4 +1,5 @@
 # FT Versa Wing – ESP32 flight controller
+![Build](https://github.com/ehsan77ku/FT-Versa-Wing-ESP32/actions/workflows/build.yml/badge.svg)
 
 A home-built flight controller and radio link for the [Flite Test Versa Wing](https://www.flitetest.com/), a foam flying wing. The goal is a low-cost development platform for testing stabilization and, later, GPS-based trajectory tracking on a fixed-wing UAV.
 
