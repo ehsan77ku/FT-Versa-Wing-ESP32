@@ -2,6 +2,17 @@
 
 A home-built flight controller and radio link for the [Flite Test Versa Wing](https://www.flitetest.com/), a foam flying wing. The goal is a low-cost development platform for testing stabilization and, later, GPS-based trajectory tracking on a fixed-wing UAV.
 
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/FT_Versa_RX.jpg" alt="Flight controller on the custom adapter PCB inside the Versa Wing" height="420"></td>
+    <td align="center"><img src="docs/images/FT_Versa_TX.jpg" alt="Hand-held transmitter: ESP32, nRF24L01 and two joysticks on perfboard" height="420"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Aircraft:</b> ESP32 flight controller on the custom adapter PCB</td>
+    <td align="center"><b>Transmitter:</b> ESP32, nRF24L01 and two joysticks</td>
+  </tr>
+</table>
+
 The project has two parts, each running on its own ESP32:
 
 | Sketch | Runs on | What it does |
@@ -12,6 +23,21 @@ The project has two parts, each running on its own ESP32:
 The [`ros/`](ros/) folder holds a ROS 2 package for simulating the aircraft in Gazebo (work in progress, see [Simulation](#simulation)).
 
 ## How it works
+
+```mermaid
+flowchart LR
+    subgraph TX["Transmitter (ESP32)"]
+        J["2 joysticks"] --> TXC["Stick calibration<br/>and deadband"]
+    end
+    TXC -- "nRF24L01, 2.4 GHz<br/>6-byte packet at 50 Hz" --> RXC
+    subgraph RX["Aircraft (ESP32 on adapter PCB)"]
+        RXC["Arming and<br/>failsafe"] --> PID["Rate PID<br/>200 Hz"]
+        IMU["MPU6050 gyro"] --> PID
+        PID --> MIX["Elevon mixing"]
+        RXC --> ESC["ESC and motor"]
+        MIX --> SV["Left and right<br/>elevon servos"]
+    end
+```
 
 1. **Transmitter.** At power-up the transmitter measures each stick's rest position. Every 20 ms it sends a 6-byte packet: throttle (1000–2000 µs), roll and pitch (−100 to 100), plus battery and RSSI fields reserved for later use. The throttle stick springs back to centre, so only one half of its travel is used and releasing it cuts the motor.
 2. **Radio link.** Both boards use an nRF24L01 at 1 Mbps on channel 108 with a fixed pipe address and hardware acknowledgements.
@@ -27,6 +53,10 @@ The [`ros/`](ros/) folder holds a ROS 2 package for simulating the aircraft in G
 - ESC and brushless motor, 2 × elevon servos
 - 2 analog joysticks with push buttons (transmitter)
 - FT Versa Wing airframe
+
+### Custom adapter PCB
+
+On the aircraft, the ESP32 and the radio sit on a small adapter board I designed in EasyEDA Pro, so the flight electronics are connected without loose jumper wires. It is a 2-layer board of 75 × 40 mm with four mounting holes. The Gerber files are in [`hardware/adaptor-pcb/`](hardware/adaptor-pcb/) and can be uploaded directly to a PCB maker. The transmitter is still built on perfboard.
 
 ### Wiring
 
@@ -85,7 +115,7 @@ This is a work in progress:
 
 ## Simulation
 
-`ros/versa_wing_sim` is a ROS 2 Jazzy package for testing the control logic in Gazebo Harmonic before flying the hardware. It currently contains a `ros_gz_bridge` configuration that exposes the simulated aircraft's elevons, throttle and IMU as ROS topics under `/versa_wing/`. Next steps are a launch file, a "virtual receiver" node that runs the same rate PID and elevon mixing as `rx.ino`, and a Gazebo model of the Versa Wing.
+`ros/versa_wing_sim` is a ROS 2 Jazzy package for testing the control logic in Gazebo Harmonic before flying the hardware. It currently contains a `ros_gz_bridge` configuration that exposes the simulated aircraft's elevons, throttle and IMU as ROS topics under `/versa_wing/`. Until a Gazebo model of the Versa Wing exists, the bridge points at the Skywalker X8, a flying wing of similar layout, as a stand-in. Next steps are a launch file, a "virtual receiver" node that runs the same rate PID and elevon mixing as `rx.ino`, and a Gazebo model of the Versa Wing.
 
 ## Planned
 
@@ -93,6 +123,16 @@ This is a work in progress:
 - Gazebo simulation of the Versa Wing with the firmware's controller running as a ROS 2 node
 - Battery voltage telemetry
 - GPS integration and waypoint or trajectory tracking
+
+## Repository layout
+
+```
+firmware/rx/          aircraft flight controller (Arduino sketch)
+firmware/tx/          hand-held transmitter (Arduino sketch)
+hardware/adaptor-pcb/ Gerber files of the adapter PCB
+ros/versa_wing_sim/   ROS 2 package for the Gazebo simulation
+docs/images/          photos
+```
 
 ## License
 
