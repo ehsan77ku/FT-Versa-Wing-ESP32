@@ -29,6 +29,7 @@ constexpr uint32_t kPrintPeriodMs = 500;   // serial status rate
 constexpr int kAdcMax = 4095;              // 12-bit ADC
 constexpr int kStickDeadband = 80;         // ADC counts around the centre
 constexpr int kCalibrationSamples = 64;
+constexpr int kMaxCentreError = 400;       // ADC counts from mid-range
 
 // Flip these if a stick works the wrong way round.
 constexpr bool kInvertThrottle = false;    // false: higher ADC = more power
@@ -45,7 +46,7 @@ const byte kRadioAddress[6] = "00001";
 struct __attribute__((packed)) ControlPacket {
   int16_t throttle_us;  // ESC pulse, 1000 (off) to 2000 (full) us
   int8_t roll;          // -100 (full left) to 100 (full right)
-  int8_t pitch;         // -100 (full down) to 100 (full up)
+  int8_t pitch;         // -100 to 100, direction set by kInvertPitch (TX)
   uint8_t battery;      // reserved, always 100 for now
   int8_t rssi;          // reserved, always 0 for now
 };
@@ -72,6 +73,12 @@ int readCentre(uint8_t pin) {
   return sum / kCalibrationSamples;
 }
 
+// A released stick rests near the middle of the ADC range. Anything else means
+// it was held during calibration (or is not connected).
+bool centreIsPlausible(int centre) {
+  return abs(centre - kAdcMax / 2) <= kMaxCentreError;
+}
+
 // Signed stick deflection from its centre, scaled to -1.0 ... 1.0,
 // with a deadband so a released stick reads exactly 0.
 float stickDeflection(int raw, int centre, bool invert) {
@@ -95,12 +102,21 @@ void setup() {
   Serial.begin(115200);
   analogReadResolution(12);
 
-  // The sticks must be released while the transmitter powers up.
-  throttle_centre = readCentre(kPinThrottleStick);
-  roll_centre = readCentre(kPinRollStick);
-  pitch_centre = readCentre(kPinPitchStick);
-  Serial.printf("Stick centres: throttle %d, roll %d, pitch %d\n",
-                throttle_centre, roll_centre, pitch_centre);
+  // Do not transmit until every stick is released. If a held throttle stick
+  // were accepted as "centre", letting go of it would start the motor.
+  while (true) {
+    throttle_centre = readCentre(kPinThrottleStick);
+    roll_centre = readCentre(kPinRollStick);
+    pitch_centre = readCentre(kPinPitchStick);
+    Serial.printf("Stick centres: throttle %d, roll %d, pitch %d\n",
+                  throttle_centre, roll_centre, pitch_centre);
+    if (centreIsPlausible(throttle_centre) && centreIsPlausible(roll_centre) &&
+        centreIsPlausible(pitch_centre)) {
+      break;
+    }
+    Serial.println("Release both sticks to finish calibration");
+    delay(500);
+  }
 
   if (!radio.begin()) {
     Serial.println("ERROR: nRF24L01 not responding, check wiring");

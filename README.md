@@ -40,9 +40,9 @@ flowchart LR
     end
 ```
 
-1. **Transmitter.** At power-up the transmitter measures each stick's rest position. Every 20 ms it sends a 6-byte packet: throttle (1000–2000 µs), roll and pitch (−100 to 100), plus battery and RSSI fields reserved for later use. The throttle stick springs back to centre, so only one half of its travel is used and releasing it cuts the motor.
+1. **Transmitter.** At power-up the transmitter measures each stick's rest position, and it does not transmit until both sticks are released. Every 20 ms it sends a 6-byte packet: throttle (1000–2000 µs), roll and pitch (−100 to 100), plus battery and RSSI fields reserved for later use. The throttle stick springs back to centre, so only one half of its travel is used and releasing it cuts the motor.
 2. **Radio link.** Both boards use an nRF24L01 at 1 Mbps on channel 108 with a fixed pipe address and hardware acknowledgements.
-3. **Arming and failsafe.** The receiver holds the ESC at minimum until a packet with the throttle at minimum arrives. If no packet arrives for 500 ms it cuts the motor, disarms and keeps the wing level-stabilised so it glides; re-arming needs the throttle at minimum again.
+3. **Arming and failsafe.** The receiver holds the ESC at minimum until a packet with the throttle at minimum arrives. If no packet arrives for 500 ms it cuts the motor, disarms and keeps damping rotation (it does not level the wing); re-arming needs the throttle at minimum again.
 4. **Stabilization.** At startup the gyro offset is measured while the aircraft sits still. In flight the MPU6050 roll and pitch rates are smoothed with a first-order low-pass filter (α = 0.8). Stick inputs become rate setpoints of up to ±30 °/s, and a PID controller with a real time step, output clamp and anti-windup compares them with the measured rates every 5 ms.
 5. **Elevon mixing.** A flying wing has no separate ailerons and elevator, so the roll and pitch outputs are mixed: left = pitch + roll, right = pitch − roll. The result is sent to the servos as 1000–2000 µs pulses around a 1500 µs centre.
 
@@ -98,11 +98,12 @@ arduino-cli upload  --fqbn esp32:esp32:esp32 -p /dev/ttyUSB0 firmware/rx
 
 ### Before the first flight
 
-The direction settings at the top of `rx.ino` depend on how the servos and the MPU6050 are mounted. With the **propeller removed**:
+The direction settings depend on how the servos, sticks and MPU6050 are mounted. With the **propeller removed**, check them in this order:
 
-1. Tilt the wing by hand: the elevons must move to resist the motion. If they help it instead, flip `kControlSign`.
-2. Pull the pitch stick back: both trailing edges must rise. Push roll right: the right trailing edge must rise and the left one drop. Use `kInvertLeftElevon` / `kInvertRightElevon` to fix a servo that moves the wrong way.
-3. Switch the transmitter off: within half a second the motor must stop and the serial monitor must show `FAILSAFE`.
+1. **Servos.** Push the roll stick right: the right trailing edge must rise and the left one drop. Fix a servo that moves the wrong way with `kInvertLeftElevon` / `kInvertRightElevon` in `rx.ino`.
+2. **Pitch stick.** Pull it back: both trailing edges must rise. If they drop, flip `kInvertPitch` in `tx.ino`.
+3. **Gyro.** Release the sticks and rotate the wing by hand, first in roll, then in pitch. While it is moving, the elevons must oppose the motion: right wing going down must raise the left trailing edge and lower the right one, and nose going down must raise both. If an axis helps the motion instead, flip `kGyroRollSign` or `kGyroPitchSign` in `rx.ino`.
+4. **Failsafe.** Switch the transmitter off: within half a second the motor must stop and the serial monitor must show `FAILSAFE`.
 
 ## Status and limitations
 

@@ -7,8 +7,8 @@
 // Safety:
 //  - The ESC only arms after a packet with the throttle at minimum arrives.
 //  - If no packet arrives for kLinkTimeoutMs, the failsafe cuts the motor,
-//    disarms, and keeps stabilising with level (zero-rate) setpoints so the
-//    wing glides. Re-arming needs the throttle at minimum again.
+//    disarms, and keeps damping rotation with zero-rate setpoints. This does
+//    not level the wing. Re-arming needs the throttle at minimum again.
 
 #include <SPI.h>
 #include <RF24.h>
@@ -59,14 +59,16 @@ constexpr float kPidOutputLimit = 300.0f;
 // Controller output to elevon pulse offset: 60 units = 100 us (as before).
 constexpr float kOutputToUs = 100.0f / 60.0f;
 
-// Direction settings. Check every one of these on the bench, with the
-// propeller removed, before the first flight:
-//  - kControlSign: tilt the wing by hand; the elevons must push back
-//    against the motion.
-//  - kInvert*Elevon: a pitch-up stick must raise both trailing edges.
-constexpr float kControlSign = -1.0f;
-constexpr bool kInvertLeftElevon = false;
-constexpr bool kInvertRightElevon = false;
+// Direction settings. Set them on the bench with the propeller removed, in
+// this order, because the later checks rely on the earlier ones:
+//  1. kInvert*Elevon: roll stick right must raise the right trailing edge and
+//     lower the left one.
+//  2. kInvertPitch (in tx.ino): pitch stick back must raise both.
+//  3. kGyro*Sign: rotate the wing by hand; the elevons must oppose the motion.
+constexpr bool kInvertLeftElevon = true;
+constexpr bool kInvertRightElevon = true;
+constexpr float kGyroRollSign = 1.0f;
+constexpr float kGyroPitchSign = 1.0f;
 
 // Radio settings must match the transmitter.
 constexpr uint8_t kRadioChannel = 108;
@@ -78,7 +80,7 @@ const byte kRadioAddress[6] = "00001";
 struct __attribute__((packed)) ControlPacket {
   int16_t throttle_us;  // ESC pulse, 1000 (off) to 2000 (full) us
   int8_t roll;          // -100 (full left) to 100 (full right)
-  int8_t pitch;         // -100 (full down) to 100 (full up)
+  int8_t pitch;         // -100 to 100, direction set by kInvertPitch (TX)
   uint8_t battery;      // reserved
   int8_t rssi;          // reserved
 };
@@ -177,8 +179,8 @@ void readGyro() {
   }
   int16_t gx, gy, gz;
   imu.getRotation(&gx, &gy, &gz);
-  float raw_roll = (gx - gyro_bias_x) / kGyroLsbPerDps;
-  float raw_pitch = (gy - gyro_bias_y) / kGyroLsbPerDps;
+  float raw_roll = kGyroRollSign * (gx - gyro_bias_x) / kGyroLsbPerDps;
+  float raw_pitch = kGyroPitchSign * (gy - gyro_bias_y) / kGyroLsbPerDps;
   roll_rate_dps = kGyroFilterAlpha * roll_rate_dps +
                   (1.0f - kGyroFilterAlpha) * raw_roll;
   pitch_rate_dps = kGyroFilterAlpha * pitch_rate_dps +
@@ -199,6 +201,8 @@ void receivePackets() {
   }
   if (link_ok && !armed && last_packet.throttle_us <= kArmThrottleMaxUs) {
     armed = true;
+    roll_pid.reset();  // drop any integral built up on the ground
+    pitch_pid.reset();
     Serial.println("Armed");
   }
 }
@@ -270,7 +274,7 @@ void loop() {
 
   readGyro();
 
-  // Pilot commands, or level flight and motor off in failsafe.
+  // Pilot commands, or zero-rate setpoints and motor off in failsafe.
   float roll_setpoint = 0.0f;
   float pitch_setpoint = 0.0f;
   int throttle_us = kPulseMinUs;
@@ -283,10 +287,8 @@ void loop() {
     }
   }
 
-  float roll_output =
-      kControlSign * roll_pid.update(roll_setpoint, roll_rate_dps, dt);
-  float pitch_output =
-      kControlSign * pitch_pid.update(pitch_setpoint, pitch_rate_dps, dt);
+  float roll_output = roll_pid.update(roll_setpoint, roll_rate_dps, dt);
+  float pitch_output = pitch_pid.update(pitch_setpoint, pitch_rate_dps, dt);
 
   // Elevon mixing for a flying wing.
   float left_output = pitch_output + roll_output;
