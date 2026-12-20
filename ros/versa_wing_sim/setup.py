@@ -10,12 +10,14 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/config', ['config/bridge.yaml']),
+        ('share/' + package_name + '/launch', ['launch/sim.launch.py'])
     ],
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='ehsan',
     maintainer_email='ehsankushan@gmail.com',
-    description='TODO: Package description',
+    description='This package is intended to simulate the flight of FT Versa wing and tune PID gains',
     license='MIT',
     extras_require={
         'test': [

@@ -3,11 +3,15 @@
 <package format="3">
   <name>versa_wing_sim</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>This package is intended to simulate the flight of FT Versa wing and tune PID gains</description>
   <maintainer email="ehsankushan@gmail.com">ehsan</maintainer>
   <license>MIT</license>
 
   <depend>rclpy</depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
