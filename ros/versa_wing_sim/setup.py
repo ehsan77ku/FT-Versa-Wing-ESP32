@@ -25,7 +25,7 @@ setup(
         ],
     },
     entry_points={
-        'console_scripts': [
+        'console_scripts': ['vrx = versa_wing_sim.virtual_rx:main'
         ],
     },
 )
